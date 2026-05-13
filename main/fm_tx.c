@@ -148,16 +148,16 @@ static inline void fm_set_deviation(int16_t delta_frac16)
 
 void fm_route_to_pin(void)
 {
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_U0TXD_U, FUNC_U0TXD_CLK_OUT3);
-    REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0);
-    gpio_set_direction(GPIO_NUM_1, GPIO_MODE_OUTPUT);
-    gpio_set_drive_capability(GPIO_NUM_1, GPIO_DRIVE_CAP_3);
+    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_CLK_OUT1);
+    REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 0);
+    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_OUTPUT);
+    gpio_set_drive_capability(GPIO_NUM_0, GPIO_DRIVE_CAP_3);
 }
 
 void fm_unroute_from_pin(void)
 {
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_U0TXD_U, FUNC_U0TXD_U0TXD);
-    gpio_set_direction(GPIO_NUM_1, GPIO_MODE_INPUT);
+    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_GPIO0);
+    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
 }
 
 void fm_set_output_enabled(bool enabled)
@@ -169,7 +169,7 @@ void fm_set_output_enabled(bool enabled)
     g_output_enabled = enabled;
     if (enabled) {
         fm_route_to_pin();
-        ESP_LOGI("FM", "FM output enabled on GPIO1/TX0");
+        ESP_LOGI("FM", "FM output enabled on GPIO0");
     } else {
         fm_set_deviation(0);
         fm_unroute_from_pin();
@@ -231,7 +231,7 @@ void fm_radio_standby(void)
     rtc_clk_apll_enable(false);
     g_output_enabled = false;
     g_stream_active = false;
-    ESP_LOGI("FM", "FM radio standby; GPIO1/TX0 released");
+    ESP_LOGI("FM", "FM radio standby; GPIO0 released");
 }
 
 void fm_i2s_init(void)
