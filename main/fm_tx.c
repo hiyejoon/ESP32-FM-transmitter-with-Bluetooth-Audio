@@ -22,20 +22,20 @@
 #include "fm_tx.h"
 
 #define FM_CARRIER_HZ           100000000UL
-#define MAX_DEV_HZ              55000UL
+#define MAX_DEV_HZ              65000UL
 #define FM_OUTPUT_SR_HZ         8000U
 #define FM_AUDIO_FIFO_SAMPLES   16384U
-#define FM_AUDIO_GAIN_Q8        768
+#define FM_AUDIO_GAIN_Q8        896
 #define FM_AUDIO_LIMIT          24000
-#define FM_OUTPUT_MAKEUP_Q8     336
+#define FM_OUTPUT_MAKEUP_Q8     432
 #define FM_AUDIO_FADE_STEP      256
 #define FM_PREFILL_SAMPLES      1024
-#define FM_LPF_CUTOFF_HZ        2400.0
-#define FM_PREEMPHASIS_Q15      4915
+#define FM_LPF_CUTOFF_HZ        2850.0
+#define FM_PREEMPHASIS_Q15      7373
 #define FM_OUTPUT_SLEW_LIMIT    2200
-#define FM_COMP_TARGET_LEVEL    18000
+#define FM_COMP_TARGET_LEVEL    22000
 #define FM_COMP_FLOOR_LEVEL     1400
-#define FM_COMP_MAX_GAIN_Q12    9216
+#define FM_COMP_MAX_GAIN_Q12    11264
 #define FM_COMP_MIN_GAIN_Q12    3072
 #define FM_COMP_ATTACK_SHIFT    4
 #define FM_COMP_RELEASE_SHIFT   9
