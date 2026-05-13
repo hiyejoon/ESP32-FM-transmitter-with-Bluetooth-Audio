@@ -144,4 +144,4 @@ The A2DP input is normally `44100 Hz` stereo SBC. The firmware mixes it to mono,
 
 ## License
 
-This standalone project combines code and ideas from the upstream projects listed above. Review upstream licenses before redistribution or commercial use.
+MIT
