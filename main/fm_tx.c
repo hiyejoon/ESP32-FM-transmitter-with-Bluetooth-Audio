@@ -42,6 +42,16 @@
 #define FM_COMP_GAIN_SMOOTH     4
 #define FM_NOISE_GATE_LEVEL     96
 
+// Supported direct clock-output antenna routes on original ESP32:
+// GPIO1/TX0  -> U0TXD / CLK_OUT3
+// GPIO0      -> GPIO0 / CLK_OUT1
+#define FM_OUTPUT_GPIO               GPIO_NUM_1
+#define FM_OUTPUT_GPIO_NAME          "GPIO1/TX0"
+#define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_U0TXD_U
+#define FM_OUTPUT_ROUTE_FUNC         FUNC_U0TXD_CLK_OUT3
+#define FM_OUTPUT_UNROUTE_FUNC       FUNC_U0TXD_U0TXD
+#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0)
+
 #if !CONFIG_IDF_TARGET_ESP32
     #error "This project requires an original ESP32 with APLL support."
 #endif
@@ -171,16 +181,16 @@ static inline void fm_set_deviation(int16_t delta_frac16)
 
 void fm_route_to_pin(void)
 {
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_CLK_OUT1);
-    REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 0);
-    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_OUTPUT);
-    gpio_set_drive_capability(GPIO_NUM_0, GPIO_DRIVE_CAP_3);
+    PIN_FUNC_SELECT(FM_OUTPUT_ROUTE_MUX, FM_OUTPUT_ROUTE_FUNC);
+    FM_OUTPUT_APPLY_CLK_ROUTE();
+    gpio_set_direction(FM_OUTPUT_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_drive_capability(FM_OUTPUT_GPIO, GPIO_DRIVE_CAP_3);
 }
 
 void fm_unroute_from_pin(void)
 {
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_GPIO0);
-    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
+    PIN_FUNC_SELECT(FM_OUTPUT_ROUTE_MUX, FM_OUTPUT_UNROUTE_FUNC);
+    gpio_set_direction(FM_OUTPUT_GPIO, GPIO_MODE_INPUT);
 }
 
 void fm_set_output_enabled(bool enabled)
@@ -192,7 +202,7 @@ void fm_set_output_enabled(bool enabled)
     g_output_enabled = enabled;
     if (enabled) {
         fm_route_to_pin();
-        ESP_LOGI("FM", "FM output enabled on GPIO0");
+        ESP_LOGI("FM", "FM output enabled on %s", FM_OUTPUT_GPIO_NAME);
     } else {
         fm_set_deviation(0);
         fm_unroute_from_pin();
@@ -254,7 +264,7 @@ void fm_radio_standby(void)
     rtc_clk_apll_enable(false);
     g_output_enabled = false;
     g_stream_active = false;
-    ESP_LOGI("FM", "FM radio standby; GPIO0 released");
+    ESP_LOGI("FM", "FM radio standby; %s released", FM_OUTPUT_GPIO_NAME);
 }
 
 void fm_i2s_init(void)

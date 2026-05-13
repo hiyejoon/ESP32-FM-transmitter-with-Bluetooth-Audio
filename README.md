@@ -37,40 +37,29 @@ The current default antenna pin is `GPIO1 / TX0` because it produced the stronge
 
 ## Change The FM Output Pin
 
-The output pin is configured in `main/fm_tx.c`:
+The output pin is configured near the top of `main/fm_tx.c`. You only need to edit the route macros, not the `fm_route_to_pin()` function body:
 
 ```c
-void fm_route_to_pin(void)
-{
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_U0TXD_U, FUNC_U0TXD_CLK_OUT3);
-    REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0);
-    gpio_set_direction(GPIO_NUM_1, GPIO_MODE_OUTPUT);
-    gpio_set_drive_capability(GPIO_NUM_1, GPIO_DRIVE_CAP_3);
-}
-
-void fm_unroute_from_pin(void)
-{
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_U0TXD_U, FUNC_U0TXD_U0TXD);
-    gpio_set_direction(GPIO_NUM_1, GPIO_MODE_INPUT);
-}
+// Supported direct clock-output antenna routes on original ESP32:
+// GPIO1/TX0  -> U0TXD / CLK_OUT3
+// GPIO0      -> GPIO0 / CLK_OUT1
+#define FM_OUTPUT_GPIO               GPIO_NUM_1
+#define FM_OUTPUT_GPIO_NAME          "GPIO1/TX0"
+#define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_U0TXD_U
+#define FM_OUTPUT_ROUTE_FUNC         FUNC_U0TXD_CLK_OUT3
+#define FM_OUTPUT_UNROUTE_FUNC       FUNC_U0TXD_U0TXD
+#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0)
 ```
 
-For debugging, you can route the FM clock back to `GPIO0` so `TX0` remains available for serial logs:
+For debugging, you can switch the FM clock back to `GPIO0` so `TX0` remains available for serial logs:
 
 ```c
-void fm_route_to_pin(void)
-{
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_CLK_OUT1);
-    REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 0);
-    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_OUTPUT);
-    gpio_set_drive_capability(GPIO_NUM_0, GPIO_DRIVE_CAP_3);
-}
-
-void fm_unroute_from_pin(void)
-{
-    PIN_FUNC_SELECT(PERIPHS_IO_MUX_GPIO0_U, FUNC_GPIO0_GPIO0);
-    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
-}
+#define FM_OUTPUT_GPIO               GPIO_NUM_0
+#define FM_OUTPUT_GPIO_NAME          "GPIO0"
+#define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_GPIO0_U
+#define FM_OUTPUT_ROUTE_FUNC         FUNC_GPIO0_CLK_OUT1
+#define FM_OUTPUT_UNROUTE_FUNC       FUNC_GPIO0_GPIO0
+#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 0)
 ```
 
 Only pins with native `CLK_OUT` routing can be used directly. On original ESP32, common choices are `GPIO0 / CLK_OUT1` and `GPIO1 / TX0 / CLK_OUT3`. Avoid holding strapping pins such as `GPIO0` low during reset, or the ESP32 may enter bootloader mode instead of running the firmware.
