@@ -27,8 +27,12 @@
 #define FM_AUDIO_FIFO_SAMPLES   16384U
 #define FM_AUDIO_GAIN_Q8        768
 #define FM_AUDIO_LIMIT          24000
+#define FM_OUTPUT_MAKEUP_Q8     336
 #define FM_AUDIO_FADE_STEP      256
 #define FM_PREFILL_SAMPLES      1024
+#define FM_LPF_CUTOFF_HZ        2800.0
+#define FM_PREEMPHASIS_Q15      6554
+#define FM_OUTPUT_SLEW_LIMIT    2200
 
 #if !CONFIG_IDF_TARGET_ESP32
     #error "This project requires an original ESP32 with APLL support."
@@ -38,11 +42,15 @@ typedef struct {
     uint32_t sample_rate_hz;
     uint8_t channels;
     uint32_t emit_accum;
-    int32_t average_sum;
-    uint16_t average_count;
     int32_t dc_prev_x;
     int32_t dc_prev_y;
-    int32_t lp_y;
+    int32_t lpf1_y;
+    int32_t lpf2_y;
+    uint16_t lpf_alpha_q15;
+    int16_t interp_prev;
+    int16_t preemph_prev;
+    int16_t output_prev;
+    bool interp_ready;
 } fm_input_state_t;
 
 static fm_apll_cfg_t g_apll;
@@ -65,6 +73,9 @@ static esp_timer_handle_t g_fm_timer;
 static fm_apll_cfg_t fm_calc_apll(uint32_t fout_hz, uint32_t dev_hz);
 static inline void fm_fifo_push(int16_t sample);
 static inline int16_t fm_process_sample(int32_t mono);
+static inline int16_t fm_apply_preemphasis(int16_t sample);
+static inline int16_t fm_condition_output(int16_t sample);
+static void fm_update_input_filter(uint32_t sample_rate_hz);
 static inline int16_t fm_apply_fade(int16_t sample);
 static bool fm_fifo_pop(int16_t *sample);
 
@@ -286,15 +297,63 @@ static inline int16_t fm_soft_limit(int32_t v)
     return (int16_t)v;
 }
 
+static void fm_update_input_filter(uint32_t sample_rate_hz)
+{
+    double cutoff_hz = FM_LPF_CUTOFF_HZ;
+    if (sample_rate_hz > 0 && cutoff_hz > ((double)sample_rate_hz * 0.35)) {
+        cutoff_hz = (double)sample_rate_hz * 0.35;
+    }
+
+    double alpha = 1.0 - exp((-2.0 * M_PI * cutoff_hz) / (double)sample_rate_hz);
+    if (alpha < (1.0 / 32768.0)) {
+        alpha = 1.0 / 32768.0;
+    } else if (alpha > 1.0) {
+        alpha = 1.0;
+    }
+
+    g_input.lpf_alpha_q15 = (uint16_t)lround(alpha * 32768.0);
+    if (g_input.lpf_alpha_q15 == 0) {
+        g_input.lpf_alpha_q15 = 1;
+    }
+}
+
 static inline int16_t fm_process_sample(int32_t mono)
 {
     int32_t dc_filtered = mono - g_input.dc_prev_x + ((g_input.dc_prev_y * 32604) >> 15);
     g_input.dc_prev_x = mono;
     g_input.dc_prev_y = dc_filtered;
 
-    int16_t limited = fm_soft_limit((dc_filtered * FM_AUDIO_GAIN_Q8) >> 8);
-    g_input.lp_y += ((int32_t)limited - g_input.lp_y) >> 2;
-    return (int16_t)g_input.lp_y;
+    int32_t driven = (dc_filtered * FM_AUDIO_GAIN_Q8) >> 8;
+    int16_t limited = fm_soft_limit(driven);
+    int32_t alpha_q15 = g_input.lpf_alpha_q15;
+
+    g_input.lpf1_y += (((int32_t)limited - g_input.lpf1_y) * alpha_q15) >> 15;
+    g_input.lpf2_y += ((g_input.lpf1_y - g_input.lpf2_y) * alpha_q15) >> 15;
+
+    return fm_soft_limit(g_input.lpf2_y);
+}
+
+static inline int16_t fm_apply_preemphasis(int16_t sample)
+{
+    int32_t shaped = sample +
+                     ((((int32_t)sample - (int32_t)g_input.preemph_prev) * FM_PREEMPHASIS_Q15) >>
+                      15);
+    g_input.preemph_prev = sample;
+    shaped = (shaped * FM_OUTPUT_MAKEUP_Q8) >> 8;
+    return fm_soft_limit(shaped);
+}
+
+static inline int16_t fm_condition_output(int16_t sample)
+{
+    int32_t delta = (int32_t)sample - (int32_t)g_input.output_prev;
+    if (delta > FM_OUTPUT_SLEW_LIMIT) {
+        sample = g_input.output_prev + FM_OUTPUT_SLEW_LIMIT;
+    } else if (delta < -FM_OUTPUT_SLEW_LIMIT) {
+        sample = g_input.output_prev - FM_OUTPUT_SLEW_LIMIT;
+    }
+
+    g_input.output_prev = sample;
+    return sample;
 }
 
 static inline int16_t fm_apply_fade(int16_t sample)
@@ -340,11 +399,14 @@ void fm_audio_stream_clear(void)
     g_fifo_write_idx = 0;
     g_fifo_count = 0;
     g_input.emit_accum = 0;
-    g_input.average_sum = 0;
-    g_input.average_count = 0;
     g_input.dc_prev_x = 0;
     g_input.dc_prev_y = 0;
-    g_input.lp_y = 0;
+    g_input.lpf1_y = 0;
+    g_input.lpf2_y = 0;
+    g_input.interp_prev = 0;
+    g_input.preemph_prev = 0;
+    g_input.output_prev = 0;
+    g_input.interp_ready = false;
     g_fade_q15 = 0;
     portEXIT_CRITICAL(&g_audio_mux);
 }
@@ -362,15 +424,20 @@ void fm_audio_stream_set_format(uint32_t sample_rate_hz, uint8_t channels)
     g_input.sample_rate_hz = sample_rate_hz;
     g_input.channels = channels;
     g_input.emit_accum = 0;
-    g_input.average_sum = 0;
-    g_input.average_count = 0;
     g_input.dc_prev_x = 0;
     g_input.dc_prev_y = 0;
-    g_input.lp_y = 0;
+    g_input.lpf1_y = 0;
+    g_input.lpf2_y = 0;
+    g_input.interp_prev = 0;
+    g_input.preemph_prev = 0;
+    g_input.output_prev = 0;
+    g_input.interp_ready = false;
     portEXIT_CRITICAL(&g_audio_mux);
 
-    ESP_LOGI("FM", "Audio input format: %lu Hz, %u channel(s)",
-             (unsigned long)sample_rate_hz, channels);
+    fm_update_input_filter(sample_rate_hz);
+
+    ESP_LOGI("FM", "Audio input format: %lu Hz, %u channel(s), LPF alpha=%u",
+             (unsigned long)sample_rate_hz, channels, (unsigned)g_input.lpf_alpha_q15);
 }
 
 size_t fm_audio_stream_push_pcm(const uint8_t *data, size_t len)
@@ -397,22 +464,36 @@ size_t fm_audio_stream_push_pcm(const uint8_t *data, size_t len)
             mono /= 2;
         }
 
-        mono = fm_process_sample(mono);
+        int16_t filtered = fm_process_sample(mono);
 
-        g_input.average_sum += mono;
-        ++g_input.average_count;
-        g_input.emit_accum += FM_OUTPUT_SR_HZ;
+        if (!g_input.interp_ready) {
+            g_input.interp_prev = filtered;
+            g_input.interp_ready = true;
+        } else {
+            uint32_t phase_before = g_input.emit_accum;
+            g_input.emit_accum += FM_OUTPUT_SR_HZ;
 
-        if (g_input.emit_accum >= sample_rate_hz) {
-            int16_t out = 0;
-            if (g_input.average_count > 0) {
-                out = (int16_t)(g_input.average_sum / (int32_t)g_input.average_count);
+            if (g_input.emit_accum >= sample_rate_hz) {
+                uint32_t numer = sample_rate_hz - phase_before;
+                uint32_t alpha_q15 = (uint32_t)(((uint64_t)numer << 15) / FM_OUTPUT_SR_HZ);
+                if (alpha_q15 > 32768U) {
+                    alpha_q15 = 32768U;
+                }
+
+                int32_t interp = ((int32_t)g_input.interp_prev * (int32_t)(32768U - alpha_q15)) +
+                                 ((int32_t)filtered * (int32_t)alpha_q15);
+                int16_t out = fm_apply_preemphasis((int16_t)(interp >> 15));
+                out = fm_condition_output(out);
+                fm_fifo_push(out);
+
+                do {
+                    g_input.emit_accum -= sample_rate_hz;
+                } while (g_input.emit_accum >= sample_rate_hz);
+
+                ++emitted;
             }
-            fm_fifo_push(out);
-            g_input.emit_accum -= sample_rate_hz;
-            g_input.average_sum = 0;
-            g_input.average_count = 0;
-            ++emitted;
+
+            g_input.interp_prev = filtered;
         }
     }
 
