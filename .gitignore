@@ -1,0 +1,8 @@
+.pio/
+.vscode/
+build/
+sdkconfig.old
+*.log
+*.bin
+*.elf
+*.map
