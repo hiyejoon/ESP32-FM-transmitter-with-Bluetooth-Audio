@@ -31,11 +31,8 @@ After several experiments, I resolved the issue by routing the APLL clock direct
 | Board | ESP-WROOM-32 (30-pin DevKit) |
 | IDE | VS Code + PlatformIO |
 | Framework | ESP-IDF 5.5.3 |
-| FM Receiver | AXXEN BS50 |
 | Configured Frequency | 100.0 MHz |
 | Audio Source | Smartphone via Bluetooth A2DP |
-| Additional FM Module | None |
-| Test Date | December 2, 2026 |
 
 ### Result
 
