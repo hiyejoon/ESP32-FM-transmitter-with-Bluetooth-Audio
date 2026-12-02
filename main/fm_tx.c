@@ -50,7 +50,7 @@
 #define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_U0TXD_U
 #define FM_OUTPUT_ROUTE_FUNC         FUNC_U0TXD_CLK_OUT3
 #define FM_OUTPUT_UNROUTE_FUNC       FUNC_U0TXD_U0TXD
-#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0)
+#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 6)
 
 #if !CONFIG_IDF_TARGET_ESP32
     #error "This project requires an original ESP32 with APLL support."
@@ -179,13 +179,18 @@ static inline void fm_set_deviation(int16_t delta_frac16)
                            (uint8_t)sdm2);
 }
 
+
 void fm_route_to_pin(void)
 {
-    PIN_FUNC_SELECT(FM_OUTPUT_ROUTE_MUX, FM_OUTPUT_ROUTE_FUNC);
-    FM_OUTPUT_APPLY_CLK_ROUTE();
     gpio_set_direction(FM_OUTPUT_GPIO, GPIO_MODE_OUTPUT);
-    gpio_set_drive_capability(FM_OUTPUT_GPIO, GPIO_DRIVE_CAP_3);
+
+    REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 6);
+    FM_OUTPUT_APPLY_CLK_ROUTE();
+
+    PIN_FUNC_SELECT(FM_OUTPUT_ROUTE_MUX, FM_OUTPUT_ROUTE_FUNC);
 }
+
+
 
 void fm_unroute_from_pin(void)
 {
@@ -240,7 +245,7 @@ void fm_radio_init(void)
         return;
     }
 
-    fm_i2s_init();
+    // fm_i2s_init();
     fm_apll_init();
     fm_audio_stream_start();
     fm_route_to_pin();
