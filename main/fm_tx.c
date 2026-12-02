@@ -184,6 +184,8 @@ void fm_route_to_pin(void)
 {
     gpio_set_direction(FM_OUTPUT_GPIO, GPIO_MODE_OUTPUT);
 
+    gpio_set_drive_capability(FM_OUTPUT_GPIO, GPIO_DRIVE_CAP_3);
+
     REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 6);
     FM_OUTPUT_APPLY_CLK_ROUTE();
 
