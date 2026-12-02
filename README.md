@@ -9,121 +9,46 @@ This standalone build is based on:
 - [MhageGH/esp32_BT_Speaker](https://github.com/MhageGH/esp32_BT_Speaker) for the ESP32 Bluetooth A2DP sink reference
 - [Alexxdal/ESP32FMRadio](https://github.com/Alexxdal/ESP32FMRadio) for the ESP32 APLL/I2S FM transmitter approach
 
-## Features
+## About This Fork
 
-- Bluetooth Classic A2DP sink named `ESP32-FM-BT`
-- FM carrier at `100.0 MHz`
-- Stable `8000 Hz` FM modulation update rate
-- FM output on `GPIO1 / TX0`
-- No Wi-Fi, web server, SPIFFS, file upload, SD card, external codec, or external RF transmitter chip
-- Self-contained PlatformIO ESP-IDF project
+This fork contains a small modification that enabled successful FM reception on my ESP-WROOM-32 using ESP-IDF 5.5.3.
 
-## Hardware
+In my setup, Bluetooth A2DP reception and PCM audio processing worked correctly with the original code, but the FM signal could not be received.
 
-- Original ESP32 board, such as ESP32-WROOM / ESP32 DevKit
-- Short wire antenna connected to `GPIO1 / TX0`
-- FM receiver tuned to `100.0 MHz`
+After several experiments, I resolved the issue by routing the APLL clock directly to GPIO1, bypassing the I2S clock path.
 
-ESP32-S2, ESP32-S3, ESP32-C3, and similar variants are not supported because this implementation depends on the original ESP32 APLL hardware path.
+### Changes from the Original
 
-## Pinout
+- Direct APLL clock routing to GPIO1 (TX0).
+- Changed the clock selection registers (CLK_OUT1 and CLK_OUT3) to 6.
+- Disabled I2S initialization.
+- Configured GPIO direction before selecting the clock output function.
 
-| Signal | Default pin | ESP32 function | Notes |
-| --- | --- | --- | --- |
-| FM antenna output | `GPIO1 / TX0` | `CLK_OUT3` | Connect a short wire here. UART TX logs are not usable while FM is active. |
-| USB serial RX/TX | Board USB-UART | UART0 | Upload still works because the bootloader temporarily owns UART0. Runtime logs may be corrupted by the FM clock output. |
+### Tested Environment
 
-The current default antenna pin is `GPIO1 / TX0` because it produced the strongest and most usable signal during testing.
+| Item | Configuration |
+|---|---|
+| Board | ESP-WROOM-32 (30-pin DevKit) |
+| IDE | VS Code + PlatformIO |
+| Framework | ESP-IDF 5.5.3 |
+| FM Receiver | AXXEN BS50 |
+| Configured Frequency | 100.0 MHz |
+| Audio Source | Smartphone via Bluetooth A2DP |
+| Additional FM Module | None |
+| Test Date | December 2, 2026 |
 
-## Change The FM Output Pin
+### Result
 
-The output pin is configured near the top of `main/fm_tx.c`. You only need to edit the route macros, not the `fm_route_to_pin()` function body:
+Real-time Bluetooth audio was successfully received on an FM radio. Although some noise was present, it is able to understand most of the music, including the lyrics.
 
-```c
-// Supported direct clock-output antenna routes on original ESP32:
-// GPIO1/TX0  -> U0TXD / CLK_OUT3
-// GPIO0      -> GPIO0 / CLK_OUT1
-#define FM_OUTPUT_GPIO               GPIO_NUM_1
-#define FM_OUTPUT_GPIO_NAME          "GPIO1/TX0"
-#define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_U0TXD_U
-#define FM_OUTPUT_ROUTE_FUNC         FUNC_U0TXD_CLK_OUT3
-#define FM_OUTPUT_UNROUTE_FUNC       FUNC_U0TXD_U0TXD
-#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT3, 0)
-```
+This modification has only been tested on my own hardware. Compatibility with other boards, RF spectral purity, and regulatory compliance have not been verified.
 
-For debugging, you can switch the FM clock back to `GPIO0` so `TX0` remains available for serial logs:
+### Credits
 
-```c
-#define FM_OUTPUT_GPIO               GPIO_NUM_0
-#define FM_OUTPUT_GPIO_NAME          "GPIO0"
-#define FM_OUTPUT_ROUTE_MUX          PERIPHS_IO_MUX_GPIO0_U
-#define FM_OUTPUT_ROUTE_FUNC         FUNC_GPIO0_CLK_OUT1
-#define FM_OUTPUT_UNROUTE_FUNC       FUNC_GPIO0_GPIO0
-#define FM_OUTPUT_APPLY_CLK_ROUTE()  REG_SET_FIELD(PIN_CTRL, CLK_OUT1, 0)
-```
+All credit for the original project goes to [XtSilan](https://github.com/XtSilan).
 
-Only pins with native `CLK_OUT` routing can be used directly. On original ESP32, common choices are `GPIO0 / CLK_OUT1` and `GPIO1 / TX0 / CLK_OUT3`. Avoid holding strapping pins such as `GPIO0` low during reset, or the ESP32 may enter bootloader mode instead of running the firmware.
+Thank you for sharing this fascinating project. I hope my small modification helps others experiencing similar issues.
 
-## Build
-
-Install PlatformIO, then run:
-
-```bash
-pio run
-```
-
-## Flash
-
-```bash
-pio run --target upload
-```
-
-## Use
-
-1. Flash the firmware.
-2. Connect a short wire antenna to `GPIO1 / TX0`.
-3. Tune an FM radio to `100.0 MHz`.
-4. Pair your phone or computer with `ESP32-FM-BT`.
-5. Start Bluetooth audio playback.
-
-If a PIN is requested, use `1234`.
-
-## Configuration
-
-Important defaults are in `main/fm_tx.c`:
-
-```c
-#define FM_CARRIER_HZ      100000000UL
-#define FM_OUTPUT_SR_HZ    8000U
-```
-
-The A2DP input is normally `44100 Hz` stereo SBC. The firmware mixes it to mono, downsamples it to the FM modulation rate, and applies gain, limiting, DC filtering, and light low-pass filtering before changing the APLL coefficients.
-
-## Notes
-
-- `GPIO1 / TX0` is reused as the FM clock output, so UART logging is not reliable while the carrier is active.
-- For debugging, temporarily route the clock output back to another GPIO in `fm_tx.c`.
-- AVRCP is intentionally disabled because the minimal A2DP-only path was more stable during playback.
-- The FM hardware is initialized at boot so playback does not drop when modulation starts.
-- The output is a low-power square-wave RF signal and can contain harmonics. Use only for short-range experiments and follow local radio regulations.
-
-## Project Layout
-
-```text
-.
-├── CMakeLists.txt
-├── platformio.ini
-├── partitions.csv
-├── sdkconfig.defaults
-└── main
-    ├── main.c
-    ├── fm_tx.c
-    ├── fm_tx.h
-    ├── bt_app_av.c
-    ├── bt_app_av.h
-    ├── bt_app_core.c
-    └── bt_app_core.h
-```
 
 ## Upstream Credits
 
