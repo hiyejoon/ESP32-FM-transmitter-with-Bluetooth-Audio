@@ -41,7 +41,6 @@ After several experiments, I resolved the issue by routing the APLL clock direct
 
 Real-time Bluetooth audio was successfully received on an FM radio. Although some noise was present, it is able to understand most of the music, including the lyrics.
 
-This modification has only been tested on my own hardware. Compatibility with other boards, RF spectral purity, and regulatory compliance have not been verified.
 
 ### Credits
 
