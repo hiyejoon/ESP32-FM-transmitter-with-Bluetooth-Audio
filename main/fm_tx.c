@@ -21,26 +21,26 @@
 #include <string.h>
 #include "fm_tx.h"
 
-#define FM_CARRIER_HZ           100000000UL
-#define MAX_DEV_HZ              65000UL
+#define FM_CARRIER_HZ           98500000UL
+#define MAX_DEV_HZ              40000UL
 #define FM_OUTPUT_SR_HZ         8000U
 #define FM_AUDIO_FIFO_SAMPLES   16384U
-#define FM_AUDIO_GAIN_Q8        896
+#define FM_AUDIO_GAIN_Q8        384
 #define FM_AUDIO_LIMIT          24000
-#define FM_OUTPUT_MAKEUP_Q8     432
+#define FM_OUTPUT_MAKEUP_Q8     320
 #define FM_AUDIO_FADE_STEP      256
 #define FM_PREFILL_SAMPLES      1024
 #define FM_LPF_CUTOFF_HZ        2850.0
 #define FM_PREEMPHASIS_Q15      7373
-#define FM_OUTPUT_SLEW_LIMIT    2200
-#define FM_COMP_TARGET_LEVEL    22000
+#define FM_OUTPUT_SLEW_LIMIT    12000
+#define FM_COMP_TARGET_LEVEL    18000
 #define FM_COMP_FLOOR_LEVEL     1400
-#define FM_COMP_MAX_GAIN_Q12    11264
-#define FM_COMP_MIN_GAIN_Q12    3072
+#define FM_COMP_MAX_GAIN_Q12    4096
+#define FM_COMP_MIN_GAIN_Q12    4096
 #define FM_COMP_ATTACK_SHIFT    4
 #define FM_COMP_RELEASE_SHIFT   9
 #define FM_COMP_GAIN_SMOOTH     4
-#define FM_NOISE_GATE_LEVEL     96
+#define FM_NOISE_GATE_LEVEL     0
 
 // Supported direct clock-output antenna routes on original ESP32:
 // GPIO1/TX0  -> U0TXD / CLK_OUT3
@@ -172,11 +172,29 @@ static inline void fm_set_deviation(int16_t delta_frac16)
         frac32 = 65535;
     }
 
-    clk_ll_apll_set_config(g_apll.is_rev0,
-                           g_apll.o_div,
-                           frac32 & 0xFF,
-                           frac32 >> 8,
-                           (uint8_t)sdm2);
+
+    if (!g_apll.is_rev0 &&
+        g_apll.base_frac16 >= g_apll.dev_frac16 &&
+        (uint32_t)g_apll.base_frac16 +
+            g_apll.dev_frac16 <= 65535U) {
+
+        // Experimental fractional-only update
+        REGI2C_WRITE_MASK(I2C_APLL, I2C_APLL_DSDM0,
+                        frac32 & 0xFF);
+
+        REGI2C_WRITE_MASK(I2C_APLL, I2C_APLL_DSDM1,
+                        (frac32 >> 8) & 0xFF);
+
+    } else {
+
+        // Fallback to the original configuration
+        clk_ll_apll_set_config(g_apll.is_rev0,
+                            g_apll.o_div,
+                            frac32 & 0xFF,
+                            frac32 >> 8,
+                            (uint8_t)sdm2);
+    }
+
 }
 
 
@@ -217,6 +235,7 @@ void fm_set_output_enabled(bool enabled)
     }
 }
 
+
 void fm_audio_stream_set_active(bool active)
 {
     if (g_stream_active == active) {
@@ -224,19 +243,33 @@ void fm_audio_stream_set_active(bool active)
     }
 
     g_stream_active = active;
+
     if (g_fm_timer == NULL) {
         return;
     }
 
     if (active && !g_timer_running) {
-        ESP_ERROR_CHECK(esp_timer_start_periodic(g_fm_timer, 1000000ULL / FM_OUTPUT_SR_HZ));
+        ESP_ERROR_CHECK(
+            esp_timer_start_periodic(
+                g_fm_timer,
+                1000000ULL / FM_OUTPUT_SR_HZ
+            )
+        );
+
         g_timer_running = true;
-        ESP_LOGI("FM", "FM audio timer started at %u Hz", FM_OUTPUT_SR_HZ);
+        ESP_LOGI("FM", "FM audio timer started");
+
     } else if (!active && g_timer_running) {
+
+        ESP_ERROR_CHECK(esp_timer_stop(g_fm_timer));
+        g_timer_running = false;
+
         fm_set_deviation(0);
-        ESP_LOGI("FM", "FM audio stream paused");
+
+        ESP_LOGI("FM", "FM audio timer stopped");
     }
 }
+
 
 void fm_radio_init(void)
 {
