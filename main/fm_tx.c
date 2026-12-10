@@ -23,16 +23,16 @@
 
 #define FM_CARRIER_HZ           98500000UL
 #define MAX_DEV_HZ              40000UL
-#define FM_OUTPUT_SR_HZ         8000U
+#define FM_OUTPUT_SR_HZ         12500U
 #define FM_AUDIO_FIFO_SAMPLES   16384U
 #define FM_AUDIO_GAIN_Q8        384
 #define FM_AUDIO_LIMIT          24000
 #define FM_OUTPUT_MAKEUP_Q8     320
 #define FM_AUDIO_FADE_STEP      256
 #define FM_PREFILL_SAMPLES      1024
-#define FM_LPF_CUTOFF_HZ        2850.0
+#define FM_LPF_CUTOFF_HZ        4500.0
 #define FM_PREEMPHASIS_Q15      7373
-#define FM_OUTPUT_SLEW_LIMIT    12000
+#define FM_OUTPUT_SLEW_LIMIT    65535
 #define FM_COMP_TARGET_LEVEL    18000
 #define FM_COMP_FLOOR_LEVEL     1400
 #define FM_COMP_MAX_GAIN_Q12    4096
